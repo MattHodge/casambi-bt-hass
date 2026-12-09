@@ -31,5 +31,22 @@
                 "title": "Please verify your network password."
             }
         }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Casambi options",
+                "description": "Stale timeout: minutes without any data from the network after which the link is treated as stale and reconnected (0 disables). Each further field is a slider-only unit: enter its channel names separated by commas, in state byte order (byte 0 first). A channel without a name is created disabled; leave the field empty to get \"Channel 1..N\" for all channels.",
+                "data": {
+                    "stale_timeout": "Stale timeout (minutes)"
+                }
+            }
+        }
+    },
+    "issues": {
+        "connection_lost": {
+            "title": "Casambi network {name} unreachable",
+            "description": "Reconnecting to the Casambi network {name} ({address}) has failed for {minutes} minutes. A Casambi unit accepts only one Bluetooth connection at a time.\n\n1. Close the Casambi app on every phone and tablet nearby.\n2. Power-cycle the ESPHome Bluetooth proxy.\n3. If the lights don't respond and the wall switch doesn't work either, the fixture itself has hung: switch its breaker off and on again.\n\nThis issue disappears once the connection is back."
+        }
     }
 }

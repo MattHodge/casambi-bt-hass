@@ -15,14 +15,21 @@ from homeassistant.components.bluetooth import (
 )
 from homeassistant.components.bluetooth.models import BluetoothServiceInfoBleak
 from homeassistant.const import CONF_ADDRESS, CONF_PASSWORD
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResult
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.httpx_client import get_async_client
 
-from . import get_cache_dir
-from .const import CONF_IMPORT_GROUPS, DOMAIN
+from . import CasambiApi, get_cache_dir, slider_channels
+from .const import (
+    CONF_CHANNEL_NAMES,
+    CONF_IMPORT_GROUPS,
+    CONF_STALE_TIMEOUT,
+    DEFAULT_STALE_TIMEOUT,
+    DOMAIN,
+)
+from .light import _is_slider_only
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -73,6 +80,14 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     discovery_info: BluetoothServiceInfoBleak | None = None
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        _config_entry: config_entries.ConfigEntry,
+    ) -> config_entries.OptionsFlow:
+        """Return the options flow."""
+        return OptionsFlowHandler()
 
     async def _async_create_casa_entry(
         self, title: str, id: str, data: dict[str, Any]
@@ -216,3 +231,61 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             ),
             errors=errors,
         )
+
+
+class OptionsFlowHandler(config_entries.OptionsFlow):
+    """Options for the connection watchdog and slider channel names."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Show and store the options."""
+        names: dict[str, list[str]] = self.config_entry.options.get(
+            CONF_CHANNEL_NAMES, {}
+        )
+
+        # One text field per slider-only unit, labelled with the unit name.
+        # Units are only known while the entry is loaded.
+        fields: dict[str, str] = {}
+        api: CasambiApi | None = self.hass.data.get(DOMAIN, {}).get(
+            self.config_entry.entry_id
+        )
+        if api is not None:
+            for unit in api.get_units():
+                if _is_slider_only(unit) and slider_channels(unit):
+                    label = unit.name
+                    if label in fields or label == CONF_STALE_TIMEOUT:
+                        label = f"{unit.name} ({unit.uuid})"
+                    fields[label] = unit.uuid
+
+        if user_input is not None:
+            new_names = {
+                uuid: names[uuid] for uuid in names if uuid not in fields.values()
+            }
+            for label, uuid in fields.items():
+                text = user_input.get(label, "").strip()
+                if text:
+                    new_names[uuid] = [n.strip() for n in text.split(",")]
+            return self.async_create_entry(
+                data={
+                    CONF_STALE_TIMEOUT: user_input[CONF_STALE_TIMEOUT],
+                    CONF_CHANNEL_NAMES: new_names,
+                }
+            )
+
+        schema: dict[Any, Any] = {
+            vol.Required(
+                CONF_STALE_TIMEOUT,
+                default=self.config_entry.options.get(
+                    CONF_STALE_TIMEOUT, DEFAULT_STALE_TIMEOUT
+                ),
+            ): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
+        }
+        for label, uuid in fields.items():
+            # A suggested value instead of a default, so the field can be cleared.
+            suggested = ", ".join(names.get(uuid, []))
+            schema[vol.Optional(label, description={"suggested_value": suggested})] = (
+                cv.string
+            )
+
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))

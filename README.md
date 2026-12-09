@@ -41,10 +41,48 @@ Supported control types:
 - OnOff
 - Temperature (Only for units since there are some open problems for groups.)
 - Vertical
+- Slider (units whose only controls are sliders, see [Slider channels](#slider-channels))
 
 Not supported yet:
 - Switches
 - Sensors
+
+## Options
+
+Open the integration's **Configure** dialog to change:
+
+- **Stale timeout (minutes)**: if the connection claims to be up but no data has arrived for this long, the integration reconnects to check the link. Default 10, `0` turns the check off. casambi-bt has no read or ping command, so the check is a reconnect; it never writes a light state. A network where nothing changes for longer than the timeout is reconnected once per timeout, which takes a few seconds.
+- **Channel names** (one field per slider-only unit, only shown while the integration is loaded): see below.
+
+## Slider channels
+
+Some fixtures, e.g. the Entity Elettronica EN1812 in `EXT/Elements` mode, have no dimmer but several independent 8 bit slider controls, one per output. Each slider is one byte of the unit's state. For such units the integration creates:
+
+- the unit light, which sets all channels at once, and
+- one light per channel (state byte). Its unique id is the unit uuid plus the byte index, so renaming the entity keeps it attached.
+
+A channel light shows *unknown* until the unit has reported its state after a start or reconnect. Setting a channel copies the last reported state and changes only that byte, so it is refused while the state is unknown instead of guessing the other channels. Writes to a unit are serialized, at least 0.5 s apart, rapid changes (slider drags) are merged so the last value wins, and a state whose length doesn't match the unit type is never sent.
+
+Name the channels in the options dialog: comma separated, in byte order (byte 0 first). Channels without a name are created **disabled**. Without any names all channels are enabled as "Channel 1..N". Changed names apply after the automatic reload; HA keeps an entity's enabled/disabled choice once it exists, so enable or disable existing entities in the entity settings.
+
+The byte order isn't necessarily the wiring order, and it can change after a power cycle of the fixture. To measure it, turn the unit light off, then turn on one channel light at a time and note which output lights up. With debug logging (see below) the log also shows every received state as hex (`Handling changed state 8181... for unit ...`) and every write (`Writing state ... to unit ...`).
+
+Example mapping of one EN1812 with six outputs wired (measured once, it changed after a power cycle before): `2 Pendant right, 6 Spot 4, 1 Pendant left, 4 Spot 2, 3 Spot 1, 5 Spot 3` (bytes 6 and 7 unused, so they stay disabled).
+
+## Troubleshooting
+
+- **One Bluetooth connection at a time.** A Casambi network accepts a single BLE connection. If the Casambi app is open on a phone nearby, Home Assistant can't connect (and vice versa). The same goes for an ESPHome Bluetooth proxy that still holds an old connection.
+- **Stale state.** The connection can stay "up" while no data arrives: lights show the wrong state and commands seem to do nothing. The integration detects this with the stale timeout, marks all entities unavailable and reconnects. It also reconnects on its own after a drop, with growing delays (5 s up to about 5 min) for as long as the integration is loaded.
+- **Health entities** on the network device:
+  - *Status* (connectivity): on while the connection is up and data is flowing, off while disconnected, reconnecting or stale.
+  - *Last data received*: when the network last sent a unit state or switch event (updated at most once a minute). If it stops moving while Status is on, the link is stale.
+  - A **repair** appears under Settings → Repairs when reconnecting has failed for 15 minutes. It disappears once the connection is back.
+- **Recovery order**, if it doesn't come back on its own:
+  1. Close the Casambi app on every phone and tablet.
+  2. Power-cycle the ESPHome Bluetooth proxy, then wait a minute.
+  3. Reload the integration.
+  4. If the lights don't respond and the wall switch doesn't work either, the fixture has hung: switch its breaker off and on.
+- Setup errors caused by Bluetooth (for example right after the proxy rebooted) are retried by Home Assistant automatically; only authentication and unsupported networks fail permanently.
 
 ## Reporting issues
 

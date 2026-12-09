@@ -158,3 +158,6 @@ max-complexity = 25
 [lint.pydocstyle]
 convention = "google"
 property-decorators = ["propcache.api.cached_property"]
+[lint.per-file-ignores]
+# Tests poke at internals, take many fixtures and share helpers via conftest.
+"tests/*" = ["PLR0917", "SLF001", "TID251", "TRY301"]
