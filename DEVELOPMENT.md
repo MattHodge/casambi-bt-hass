@@ -13,6 +13,8 @@ All changes on `main` and `dev` must conform to the coding standards used for th
 ```bash
 ruff check .
 black . --check
+pip install -r requirements_test.txt
+pytest
 ```
 
 For `casambi-bt` also run `mypy .`. All of these tools should be available when following the recommended setup procedure.
